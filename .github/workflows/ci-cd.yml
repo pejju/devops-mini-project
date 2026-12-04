@@ -36,6 +36,9 @@ jobs:
           docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest app
       - name: Push to GitHub Container Registry
         if: github.event_name != 'pull_request'
+        # The deploy job uses the image artifact, so a registry outage/permission issue
+        # is reported as a warning instead of blocking the Kubernetes deployment.
+        continue-on-error: true
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           docker push $IMAGE:${{ github.sha }}
