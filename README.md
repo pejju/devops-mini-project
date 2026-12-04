@@ -77,7 +77,7 @@ Prometheus discovers the new pods automatically (no config change).
 1. Push this folder to a GitHub repo (branch `main`).
 2. The **CI/CD** workflow runs on every push:
    - **test**: installs deps and runs pytest
-   - **build**: builds the Docker image and pushes `ghcr.io/<owner>/task-api:<commit-sha>` and `:latest`
+   - **build**: builds the Docker image and pushes `ghcr.io/<owner>/<repo>:<commit-sha>` and `:latest`
    - **deploy**: spins up a kind Kubernetes cluster, loads the image, applies `k8s/`, waits for rollout
    - **verify**: hits `/health`, creates a task, checks `/metrics`, and asks Prometheus that the targets are `up == 1`
 3. A failed step stops the pipeline, so a broken build never gets deployed.
