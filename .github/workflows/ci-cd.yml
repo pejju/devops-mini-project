@@ -1,0 +1,88 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/task-api
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r app/requirements.txt
+      - run: python -m pytest -v
+        working-directory: app
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: |
+          IMAGE=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest app
+      - name: Push to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
+      - name: Save image for deploy job
+        run: docker save $IMAGE:${{ github.sha }} -o image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - name: Create Kubernetes cluster (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: devops-mini
+      - name: Load image into cluster
+        run: |
+          IMAGE=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker load -i image.tar
+          kind load docker-image $IMAGE:${{ github.sha }} --name devops-mini
+      - name: Deploy app and monitoring
+        run: |
+          kubectl apply -f k8s/app.yaml
+          kubectl apply -f k8s/monitoring.yaml
+          kubectl -n devops-mini set image deployment/task-api task-api=$IMAGE:${{ github.sha }}
+          kubectl -n devops-mini rollout status deployment/task-api --timeout=120s
+          kubectl -n devops-mini rollout status deployment/prometheus --timeout=180s
+          kubectl -n devops-mini get pods,svc
+      - name: Smoke test
+        run: |
+          kubectl -n devops-mini port-forward svc/task-api 8080:80 &
+          sleep 5
+          curl -fsS http://localhost:8080/health
+          curl -fsS -X POST -H "Content-Type: application/json" -d '{"title":"ci smoke test"}' http://localhost:8080/tasks
+          curl -fsS http://localhost:8080/metrics | grep app_requests_total
+      - name: Check Prometheus is scraping the app
+        run: |
+          kubectl -n devops-mini port-forward svc/prometheus 9090:9090 &
+          sleep 20
+          curl -fsS 'http://localhost:9090/api/v1/query?query=up' | tee up.json
+          grep -q '"value":\[[0-9.]*,"1"\]' up.json
