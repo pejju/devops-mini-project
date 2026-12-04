@@ -1,4 +1,4 @@
-// Local pipeline: builds the image and deploys to Docker Desktop's Kubernetes.
+﻿// Local pipeline: builds the image and deploys to Docker Desktop's Kubernetes.
 pipeline {
     agent any
     environment {
@@ -12,7 +12,7 @@ pipeline {
             steps {
                 dir('app') {
                     sh 'docker build -t $IMAGE .'
-                    sh 'docker run --rm $IMAGE python -m pytest -v'
+                    sh 'docker run --rm $IMAGE python -m pytest -v -p no:cacheprovider'
                 }
             }
         }

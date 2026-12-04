@@ -1,4 +1,4 @@
-# One-command local run on Docker Desktop Kubernetes: test -> build -> deploy -> smoke test.
+﻿# One-command local run on Docker Desktop Kubernetes: test -> build -> deploy -> smoke test.
 # 'Continue' because docker/kubectl write progress to stderr; failures are checked via $LASTEXITCODE
 $ErrorActionPreference = 'Continue'
 $tag = "task-api:" + (Get-Date -Format 'yyyyMMddHHmmss')
@@ -9,7 +9,7 @@ docker build -t $tag app
 if ($LASTEXITCODE) { throw 'build failed' }
 
 Write-Host "==> Run unit tests inside the image"
-docker run --rm $tag python -m pytest -q
+docker run --rm $tag python -m pytest -q -p no:cacheprovider
 if ($LASTEXITCODE) { throw 'tests failed' }
 
 Write-Host "==> Deploy to Kubernetes"
